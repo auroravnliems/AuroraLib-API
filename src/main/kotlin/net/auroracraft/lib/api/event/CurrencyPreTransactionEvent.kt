@@ -1,5 +1,6 @@
 package net.auroracraft.lib.api.event
 
+import net.auroracraft.lib.api.currency.AuroraCurrency
 import org.bukkit.entity.Player
 import org.bukkit.event.Cancellable
 import org.bukkit.event.Event
@@ -7,18 +8,23 @@ import org.bukkit.event.HandlerList
 
 /**
  * Fired before a [TransactionType.WITHDRAW] or [TransactionType.DEPOSIT]
- * touches the player's inventory. Cancelling it aborts the transaction:
- * `withdraw` returns false; `deposit` returns every item as leftover.
+ * touches the player. Cancelling it aborts the transaction: `withdraw` /
+ * `deposit` return false and no money moves.
  *
- * Not fired for [TransactionType.CONVERT] (equal-value swap) or
- * [TransactionType.GIVE] (admin command).
+ * Fired by the event-firing handle AuroraLib wraps around every registered
+ * currency (see [net.auroracraft.lib.api.AuroraLibApi.registerCurrency]) —
+ * transactions made through the registry are always observable here.
+ *
+ * Not fired for [TransactionType.CONVERT] (an equal-value swap).
  */
 class CurrencyPreTransactionEvent(
+    /** The currency being moved (the registered handle). */
+    val currency: AuroraCurrency,
     val player: Player,
     val type: TransactionType,
-    /** Amount in diamonds. */
+    /** Amount in the currency's smallest unit. */
     val amount: Long,
-    /** Human-readable source passed by the calling plugin, if any. */
+    /** Free-form source passed by the calling plugin, if any. */
     val reason: String?
 ) : Event(), Cancellable {
 

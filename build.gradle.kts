@@ -7,7 +7,7 @@ plugins {
 // JitPack re-publishes this under  com.github.<user>:AuroraLib-API:<tag>
 // so the groupId below is only used for a local/manual publish.
 group = "net.auroracraft"
-version = "1.0"
+version = "2.0"
 
 repositories {
     mavenCentral()

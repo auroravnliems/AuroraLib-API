@@ -14,7 +14,7 @@ API này công khai cho lập trình viên khác qua **JitPack** — miễn phí
    ```bash
    git init
    git add .
-   git commit -m "AuroraEconomy v1.0"
+   git commit -m "AuroraLib API v2.0"
    git branch -M main
    git remote add origin https://github.com/auroravnliems/AuroraLib-API.git
    git push -u origin main
@@ -41,14 +41,14 @@ API này công khai cho lập trình viên khác qua **JitPack** — miễn phí
 
 ## B. Cập nhật API cho mọi người (ra bản mới)
 
-Khi bạn thêm/sửa method trong `AuroraEconomy` (hoặc event mới):
+Khi bạn thêm/sửa method trong API (hoặc event mới):
 
 1. **Đồng bộ nguồn** — quan trọng: code ở đây **phải giống hệt** module `api` trong repo plugin
    (`AuroraLib/api/src/main/kotlin/net/auroracraft/lib/api/`, cùng package `net.auroracraft.lib.api`).
    Sửa ở plugin thì copy y hệt sang repo này (hoặc ngược lại). Nếu lệch chữ ký, code build được nhưng
    chạy sẽ `NoSuchMethodError`.
 
-2. Tăng `version` trong `build.gradle.kts` và hằng `API_VERSION` trong `AuroraEconomy` (vd `1.1`).
+2. Tăng `version` trong `build.gradle.kts` và hằng `API_VERSION` trong `AuroraLibApi` (vd `1.1`).
 
 3. Commit + đẩy + tạo tag mới:
    ```bash

@@ -1,16 +1,13 @@
 package net.auroracraft.lib.api.event
 
-/** What kind of currency movement a transaction event describes. */
+/** What kind of money movement a transaction event describes. */
 enum class TransactionType {
-    /** Physical currency removed from a player ([net.auroracraft.lib.api.AuroraEconomy.withdraw]). */
+    /** Currency removed from a player ([net.auroracraft.lib.api.currency.AuroraCurrency.withdraw]). */
     WITHDRAW,
 
-    /** Physical currency given to a player ([net.auroracraft.lib.api.AuroraEconomy.deposit]). */
+    /** Currency given to a player ([net.auroracraft.lib.api.currency.AuroraCurrency.deposit]). */
     DEPOSIT,
 
-    /** Tier conversion through the exchange ([net.auroracraft.lib.api.AuroraEconomy.convert]). */
-    CONVERT,
-
-    /** Admin give (`/auroralib give`). */
-    GIVE
+    /** Tier conversion ([net.auroracraft.lib.api.currency.ItemCurrency.convert]). */
+    CONVERT
 }

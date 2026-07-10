@@ -1,12 +1,20 @@
 # AuroraLib API
 
-Public developer API for the **AuroraLib** Paper plugin — the shared *physical-item* currency core
-of the Aurora plugin family (3-tier diamond currency, money pouch, exchange GUI).
+Public developer API for **AuroraLib** — the currency **bridge** of the Aurora plugin family.
 
-This repository contains **only the `AuroraEconomy` interface** (plus `AuroraLibProvider`,
-`CurrencyTier` and the transaction events). Depend on it at *compile time* to interact with the
-currency; the running AuroraLib plugin supplies the implementation at runtime via
-`AuroraLibProvider` / the Bukkit `ServicesManager`.
+AuroraLib plays the same role for Aurora currencies that **Vault** plays for economies:
+it manages no money of its own. *Provider* plugins (such as **AuroraMarket**, which implements the
+physical diamond currency) register the currencies they manage; *consumer* plugins look currencies
+up through AuroraLib and never depend on a specific provider.
+
+```
+consumer plugin ──► AuroraLib (registry) ◄── provider plugin
+     depends only on AuroraLib       registers its AuroraCurrency
+```
+
+This repository contains **only the API** (`AuroraLibApi`, `AuroraCurrency`, `ItemCurrency`,
+the events). Depend on it at *compile time*; the running AuroraLib plugin supplies the
+implementation at runtime via `AuroraLibProvider` / the Bukkit `ServicesManager`.
 
 [![](https://jitpack.io/v/auroravnliems/AuroraLib-API.svg)](https://jitpack.io/#auroravnliems/AuroraLib-API)
 
@@ -15,9 +23,10 @@ currency; the running AuroraLib plugin supplies the implementation at runtime vi
 ## Requirements
 
 - Java 21
-- Paper 1.21.4+ with **AuroraLib** installed on the server
+- Paper 1.21.4+ with **AuroraLib** installed
   ([plugin releases](https://github.com/auroravnliems/AuroraLib/releases))
-- A server API on the classpath (Paper) — the interface references `org.bukkit.entity.Player` / `ItemStack`
+- At runtime, at least one **provider** plugin that registers a currency
+  (e.g. AuroraMarket) — otherwise the registry is empty
 
 ---
 
@@ -34,7 +43,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly("com.github.auroravnliems:AuroraLib-API:v1.0")
+    compileOnly("com.github.auroravnliems:AuroraLib-API:v2.0")
 }
 ```
 
@@ -46,7 +55,7 @@ repositories {
 }
 
 dependencies {
-    compileOnly 'com.github.auroravnliems:AuroraLib-API:v1.0'
+    compileOnly 'com.github.auroravnliems:AuroraLib-API:v2.0'
 }
 ```
 
@@ -63,12 +72,12 @@ dependencies {
 <dependency>
     <groupId>com.github.auroravnliems</groupId>
     <artifactId>AuroraLib-API</artifactId>
-    <version>v1.0</version>
+    <version>v2.0</version>
     <scope>provided</scope>
 </dependency>
 ```
 
-> The coordinate is `com.github.<user>:<repo>:<tag>`. Use a released tag (`v1.0`), a branch snapshot
+> The coordinate is `com.github.<user>:<repo>:<tag>`. Use a released tag (`v2.0`), a branch snapshot
 > (`main-SNAPSHOT`), or a commit hash.
 
 ### Declare the dependency in your `plugin.yml`
@@ -81,18 +90,16 @@ softdepend: [AuroraLib]    # optional — then check AuroraLibProvider.isAvailab
 
 ---
 
-## Getting the API instance
-
-The plugin registers one implementation in the Bukkit `ServicesManager` and mirrors it through the
-static `AuroraLibProvider`.
+## Consumer — using a currency
 
 ```java
-import net.auroracraft.lib.api.AuroraEconomy;
+import net.auroracraft.lib.api.AuroraLibApi;
 import net.auroracraft.lib.api.AuroraLibProvider;
+import net.auroracraft.lib.api.currency.AuroraCurrency;
 
 public final class MyPlugin extends JavaPlugin {
 
-    private AuroraEconomy eco;
+    private AuroraCurrency money;
 
     @Override
     public void onEnable() {
@@ -100,47 +107,51 @@ public final class MyPlugin extends JavaPlugin {
             getLogger().warning("AuroraLib is not installed — economy features disabled.");
             return;
         }
-        this.eco = AuroraLibProvider.get();
-        getLogger().info("Hooked AuroraEconomy v" + AuroraEconomy.API_VERSION);
+        AuroraLibApi lib = AuroraLibProvider.get();
+        this.money = lib.defaultCurrency();          // or: lib.currency("diamond")
+        if (money == null) {
+            getLogger().warning("No currency registered yet (install a provider such as AuroraMarket).");
+        }
     }
 }
 ```
 
 ```kotlin
 // Kotlin
-val eco = AuroraLibProvider.get()
+val lib = AuroraLibProvider.get()
+val money = lib.currency("diamond") ?: lib.defaultCurrency() ?: return
+
+// Balance & transactions (amounts are in the currency's smallest unit)
+if (money.has(player, 100)) {
+    money.withdraw(player, 100, "shop-purchase")
+    money.deposit(seller, 95, "shop-sale")
+}
+player.sendMessage(money.format(4420))   // e.g. "1∮ 2❖ 30◆"
 ```
 
----
+### Physical-item features (`ItemCurrency`)
 
-## Usage examples
+Item-based currencies (like AuroraMarket's diamond currency) implement `ItemCurrency` —
+check before using tier/pouch features:
 
 ```kotlin
-// Balance & checks (amounts are always in DIAMONDS, the smallest tier)
-val balance: Long = eco.balance(player)
-if (eco.has(player, 100)) {
-    eco.withdraw(player, 100, "shop-purchase")   // physical items removed, change given back
-    eco.deposit(seller, 95, "shop-sale")         // paid out as physical items
-}
+import net.auroracraft.lib.api.currency.CurrencyTier
+import net.auroracraft.lib.api.currency.ItemCurrency
 
-// Pretty formatting with the configured tier symbols: "1∮ 2❖ 30◆"
-player.sendMessage(eco.format(4420))
+val items = money as? ItemCurrency ?: return
 
-// Recognize / create currency items
-val tier = eco.tierOf(item)                       // CurrencyTier or null
-val block = eco.createTier(CurrencyTier.DIAMOND_BLOCK, 10)
-val stacks = eco.toItems(5000)                    // split an amount into item stacks
-
-// Tier conversion & rates (65◆ = 1❖, 65❖ = 1∮ by default)
-val rate = eco.conversionRate(CurrencyTier.DIAMOND_BLOCK, CurrencyTier.DIAMOND)
-eco.convert(player, CurrencyTier.DIAMOND, CurrencyTier.DIAMOND_BLOCK, all = true)
-
-// Money pouch & built-in GUIs
-if (!eco.openPouch(player)) player.inventory.addItem(eco.createPouch())
-eco.openExchange(player)                          // the /changemarket GUI
+val tier = items.tierOf(itemStack)                          // CurrencyTier or null
+val block = items.createTier(CurrencyTier.DIAMOND_BLOCK, 10)
+val leftover = items.depositItems(player, 5000, "reward")   // items that didn't fit
+items.convert(player, CurrencyTier.DIAMOND, CurrencyTier.DIAMOND_BLOCK, all = true)
+if (!items.openPouch(player)) player.inventory.addItem(items.createPouch())
+items.openExchange(player)
 ```
 
-Listen to transactions (quests, logging, statistics — or cancel them):
+### Listening to transactions
+
+Every currency handle AuroraLib hands out fires these events around each transaction —
+whichever plugin initiated it:
 
 ```kotlin
 @EventHandler
@@ -149,56 +160,100 @@ fun onPreSpend(e: CurrencyPreTransactionEvent) {
 }
 
 @EventHandler
-fun onSpend(e: CurrencyTransactionEvent) {
-    log.info("${e.player.name} moved ${e.amount}◆ (${e.type}, ${e.reason ?: "?"})")
+fun onMoved(e: CurrencyTransactionEvent) {
+    log.info("${e.player.name}: ${e.type} ${e.amount} ${e.currency.id} (${e.reason ?: "?"})")
 }
 ```
 
-> **Thread-safety:** every `AuroraEconomy` method touches live player inventories —
-> **call them from the server main thread only.**
+> **Thread-safety:** currency implementations may touch live player inventories —
+> **call every method from the server main thread only.**
+
+---
+
+## Provider — registering your own currency
+
+Implement `AuroraCurrency` (or `ItemCurrency` for physical money) and register it on enable.
+**Keep and use the returned handle** — it is the event-firing wrapper consumers also receive:
+
+```kotlin
+class MyCurrency : AuroraCurrency {
+    override val id = "gems"
+    override val displayName = "<light_purple>Gems</light_purple>"
+    override fun balance(player: Player): Long { /* ... */ }
+    override fun withdraw(player: Player, amount: Long, reason: String?): Boolean { /* ... */ }
+    override fun deposit(player: Player, amount: Long, reason: String?): Boolean { /* ... */ }
+    override fun format(amount: Long) = "$amount✦"
+    override fun formatPlain(amount: Long) = "$amount gems"
+}
+
+override fun onEnable() {
+    val handle = AuroraLibProvider.get().registerCurrency(MyCurrency(), this)
+    // use `handle` for your own transactions so they fire the AuroraLib events
+}
+```
+
+Currencies are unregistered automatically when the provider plugin disables
+(or call `unregisterCurrency(id)` / `unregisterAll(plugin)` yourself).
 
 ---
 
 ## API reference
 
-### `AuroraEconomy`
+### `AuroraLibApi`
 
 | Method | Description |
 |---|---|
-| `long balance(Player)` | Total carried value in diamonds — includes currency inside bundles/pouch. |
-| `boolean has(Player, long)` | Can the player afford the amount? |
-| `boolean withdraw(Player, long[, String reason])` | Remove physical currency, smallest tiers first; change is broken down automatically. `false` if unaffordable or the pre-event was cancelled. |
-| `List<ItemStack> deposit(Player, long[, String reason])` | Pay out as physical items (largest tiers first). Returns what did not fit the inventory. |
-| `long convert(Player, CurrencyTier from, CurrencyTier to, boolean all)` | Exchange tiers (the only upward merge). Returns conversions done. |
+| `AuroraCurrency registerCurrency(AuroraCurrency, Plugin)` | Register a currency; returns the event-firing handle. Throws if the id is taken. |
+| `boolean unregisterCurrency(String id)` | Remove a currency from the registry. |
+| `void unregisterAll(Plugin)` | Remove everything a provider registered. |
+| `AuroraCurrency currency(String id)` | Look a currency up by id, or `null`. |
+| `AuroraCurrency defaultCurrency()` | The configured default (AuroraLib `config.yml`) or the first registered; `null` when empty. |
+| `Collection<AuroraCurrency> currencies()` | All registered currencies, in registration order. |
+| `boolean isRegistered(String id)` | Is a currency with this id registered? |
+| `Plugin providerOf(String id)` | The plugin that registered the currency, or `null`. |
+| `String API_VERSION` | Constant — the API surface version (`"2.0"`). |
+
+### `AuroraCurrency`
+
+| Member | Description |
+|---|---|
+| `String id` / `String displayName` | Unique lowercase id · display name (may contain MiniMessage). |
+| `long balance(Player)` / `boolean has(Player, long)` | Balance in the smallest unit / affordability check. |
+| `boolean withdraw(Player, long[, String reason])` | Remove money. `false` if unaffordable or the pre-event was cancelled. |
+| `boolean deposit(Player, long[, String reason])` | Give money. `false` only if the pre-event was cancelled. |
+| `String format(long)` / `String formatPlain(long)` | Styled / plain-text amount formatting. |
+
+### `ItemCurrency` (extends `AuroraCurrency`)
+
+| Member | Description |
+|---|---|
 | `CurrencyTier tierOf(ItemStack)` / `boolean isCurrency(ItemStack)` | Recognize currency items. |
-| `boolean hasTag(ItemStack)` | Item carries the currency PDC tag (custom tiers only). |
+| `boolean hasTag(ItemStack)` | Item carries the currency PDC tag (tagged tiers only). |
 | `long valueOf(CurrencyTier)` / `long conversionRate(upper, lower)` | Configured tier value / exchange rate. |
 | `long countTier(Player, CurrencyTier)` | Items of one tier the player carries. |
+| `long convert(Player, from, to, boolean all)` | Exchange tiers (the only upward merge). Returns conversions done. |
 | `ItemStack createTier(CurrencyTier, int)` / `List<ItemStack> toItems(long)` | Build currency items. |
+| `List<ItemStack> depositItems(Player, long[, String reason])` | Deposit reporting undelivered leftovers. |
 | `boolean isPouch(ItemStack)` / `ItemStack createPouch()` / `boolean hasPouch(Player)` | Money pouch. |
-| `boolean openPouch(Player)` / `void openExchange(Player)` | Open the built-in GUIs. |
-| `long contentsValue(ItemStack)` | Value of the currency stored inside a bundle/pouch. |
-| `String format(long)` / `String formatPlain(long)` | `"2∮ 5❖ 30◆"` as MiniMessage / plain text. |
-| `String API_VERSION` | Constant — the API surface version (`"1.0"`). |
-
-### `AuroraLibProvider`
-
-`get()` (throws if AuroraLib is absent) · `getOrNull()` · `isAvailable()` — all `@JvmStatic`.
+| `boolean openPouch(Player)` / `void openExchange(Player)` | Open the provider's GUIs. |
+| `long contentsValue(ItemStack)` | Value of the currency inside a bundle/pouch. |
 
 ### `CurrencyTier`
 
-`DIAMOND` (vanilla, value 1) · `DIAMOND_BLOCK` (tagged, 65) · `LIQUID_DIAMOND` (tagged, 4225) —
-values come from the AuroraLib config; read them via `valueOf(tier)`.
+`DIAMOND` (vanilla base) · `DIAMOND_BLOCK` (tagged) · `LIQUID_DIAMOND` (tagged) — the standard
+three-tier model of Aurora item currencies. Values are provider configuration (`valueOf(tier)`).
 
 ### Events (`net.auroracraft.lib.api.event`)
 
 | Event | Cancellable | Fired |
 |---|---|---|
-| `CurrencyPreTransactionEvent` | ✅ | before a `WITHDRAW` / `DEPOSIT` touches the inventory |
-| `CurrencyTransactionEvent` | — | after a successful `WITHDRAW` / `DEPOSIT` / `CONVERT` / `GIVE` |
+| `CurrencyPreTransactionEvent` | ✅ | before a `WITHDRAW` / `DEPOSIT` moves money |
+| `CurrencyTransactionEvent` | — | after a successful `WITHDRAW` / `DEPOSIT` / `CONVERT` |
+| `CurrencyRegisteredEvent` | — | after a provider registered a currency |
+| `CurrencyUnregisteredEvent` | — | after a currency left the registry |
 
-Both carry `player`, `type` (`TransactionType`), `amount` (in diamonds) and the free-form `reason`
-string supplied by the calling plugin.
+Transaction events carry `currency`, `player`, `type` (`TransactionType`), `amount` and the
+free-form `reason` supplied by the calling plugin.
 
 ---
 
@@ -209,3 +264,8 @@ inside the AuroraLib plugin** (same package `net.auroracraft.lib.api`, built fro
 [`:api` module](https://github.com/auroravnliems/AuroraLib/tree/main/api)), so code compiled against
 a tag resolves against the classes the plugin loads at runtime. Pin a released tag in production;
 bump it when you adopt new API methods.
+
+| Tag | Notes |
+|---|---|
+| `v2.0` | Registry redesign — AuroraLib is a Vault-style bridge; providers register `AuroraCurrency`/`ItemCurrency`. |
+| `v1.0` | Legacy — single built-in `AuroraEconomy` (currency lived inside AuroraLib). |
